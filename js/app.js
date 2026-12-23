@@ -13,10 +13,16 @@ const [cfg, songs, members, texts] = await Promise.all(['data/config.json', 'dat
 const SPOTIFY = cfg.sound === 'spotify', player = SPOTIFY ? spotify : youtube;
 if (SPOTIFY) { document.body.classList.add('spotify'); spotify.start(); }
 const byId = new Map(songs.map(s => [s.id, s]));
-const usable = songs.filter(s => s.date <= cfg.cutoff);
+// 스포티파이에 미리 듣기가 없는 곡(noPreview)은 처음에는 뺍니다. 첫 화면에서 "미리듣기 되는 곡만"을 끄면 소리 대신 YouTube 링크와 함께 나옵니다
+const released = songs.filter(s => s.date <= cfg.cutoff), noPreview = SPOTIFY ? released.filter(s => !s.spotify).length : 0, lastTree = {};
+let usable, tree;
+function include(all) {
+  usable = all || !noPreview ? released : released.filter(s => s.spotify); tree = arrange(usable, members);
+  for (const k in lastTree) delete lastTree[k]; // 찾기 화면에서 열어 둔 자리는 목록이 바뀌면 잊습니다
+}
+include(false);
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const monthSongs = m => usable.filter(s => s.date.startsWith(`${cfg.year}-${String(m).padStart(2, '0')}`)).sort((a, b) => a.date.localeCompare(b.date));
-const tree = arrange(usable, members);
 // 미리 듣기 구간. "1:05"처럼 적어도 됩니다. 순서: start, 가장 많이 다시 본 지점(peak)의 몇 초 앞, 기본값
 const sec = v => typeof v === 'string' ? v.split(':').reduce((a, n) => a * 60 + +n, 0) : v;
 const startOf = s => s.start != null ? sec(s.start) : s.peak != null ? Math.max(0, sec(s.peak) - cfg.leadSeconds) : cfg.previewStart;
@@ -38,6 +44,7 @@ function setLang(l) {
   lang = l; t = texts[l]; document.documentElement.lang = l; player.setText(t);
   $('title').textContent = document.title = `How was your ${cfg.year}?`;
   $('soundText').textContent = t.sound; $('unofficial').textContent = t.unofficial;
+  $('only').querySelector('span').textContent = t.only; $('onlyNote').textContent = t.onlyNote.replace('{n}', noPreview);
   $('cutoff').textContent = (SPOTIFY ? t.cutoffSongs : t.cutoff).replace('{date}', new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date(cfg.cutoff + 'T00:00')));
   $('hint').textContent = t.capture; $('reelSkip').textContent = t.skip;
   $('volume').querySelector('input').setAttribute('aria-label', t.volume);
@@ -106,7 +113,11 @@ const flags = [...document.querySelectorAll('[data-flag]')].map(c => new Promise
   document.documentElement.classList.toggle('darkened', getComputedStyle(x).backgroundColor !== 'rgb(255, 255, 255)'); x.remove();
 }
 let afterFlag = null;
-function intro(next) { afterFlag = next || null; show('intro'); }
+function intro(next) { afterFlag = next || null; $('filter').hidden = !noPreview || !!next; show('intro'); } // 공유받은 카드를 듣기 전에는 고를 것이 없어 감춥니다
+{
+  const only = $('only').querySelector('input'); only.checked = true;
+  only.onchange = () => { include(!only.checked); $('onlyNote').classList.toggle('on', !only.checked); };
+}
 document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => {
   setLang(b.dataset.lang); sound.unlock(); entered = true;
   const go = afterFlag; afterFlag = null; go ? go() : visit(route());
@@ -191,7 +202,7 @@ function howto() {
 }
 
 /* ---------- 월별 고르기 ---------- */
-const firstOf = m => byId.get(state.picks[m] || state.view[m]) || monthSongs(m)[0]; // 고른 카드, 마지막으로 본 카드, 첫 카드 순서
+const firstOf = m => { const list = monthSongs(m), at = id => list.find(s => s.id === id); return at(state.picks[m]) || at(state.view[m]) || list[0]; }; // 고른 카드, 마지막으로 본 카드, 첫 카드 순서
 function onward(m) { const next = MONTHS.find(k => k > m && monthSongs(k).length); step(next ? () => month(next) : most); }
 // 왼쪽 위 글씨를 누르면 앞 달로 갑니다. 앞 달이 없으면 첫 화면으로 나갑니다
 function backTo(m) {
@@ -221,7 +232,6 @@ function month(m) {
 }
 
 /* ---------- 올해의 한 곡 ---------- */
-const lastTree = {};
 function most() {
   state.at = 13;
   let song = state.draft || byId.get(state.most) || null;
@@ -290,7 +300,7 @@ function board(h, mine) {
   $('bNew').onclick = () => {
     if (mine && !confirm(t.restart)) return;
     if (mine) state = { ...state, picks: {}, view: {}, most: null, draft: null, at: 1, done: false };
-    visit(entered ? route() : () => intro(), { url: location.pathname + location.search }); // 공유 주소로 들어왔으면 주소에서 카드 부분을 지웁니다
+    visit(mine ? route() : () => intro(), { url: location.pathname + location.search }); // 공유 주소로 들어왔으면 첫 화면부터 시작하고, 주소에서 카드 부분을 지웁니다
   };
   // 링크로 바로 들어온 사람은 소리와 비공식 안내를 먼저 봅니다
   function need(fn) { if (entered) return fn(); visit(() => intro(() => back(fn))); }
