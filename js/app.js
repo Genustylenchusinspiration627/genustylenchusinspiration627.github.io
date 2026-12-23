@@ -135,7 +135,7 @@ function face({ song, title, sub, solo, find, under, top }) {
   $('card').classList.toggle('blank', !song); $('card').classList.remove('demo');
   $('pic').replaceChildren(...(song ? [thumb(song.id)] : []));
   $('name').replaceChildren(title ?? ''); $('who').textContent = sub ?? ''; $('count').replaceChildren();
-  $('find').hidden = !find; $('find').textContent = find ?? '';
+  $('find').hidden = !find; $('find').textContent = find ?? ''; $('lyrics').hidden = true;
   $('under').textContent = under ?? ''; $('top').textContent = top ?? ''; $('top').title = ''; $('top').classList.remove('prev');
   $('grab').style.minHeight = find && !SPOTIFY ? '96px' : '';
 }
@@ -150,6 +150,14 @@ function caption(at, song, withLink) {
   const a = el('a', '', t.listen); a.href = `https://www.youtube.com/watch?v=${song.id}`; a.target = '_blank'; a.rel = 'noopener';
   at.replaceChildren(el('b', '', song.title), el('span', '', singer(song)), ...(withLink ? [a] : []));
 }
+// 가사는 권리자 허락이 있어야 실을 수 있어서, 허락을 받고 싣는 가사 사이트(歌ネット)에서 제목을 찾은 화면으로 보냅니다. 새로 나온 곡부터 나옵니다.
+// 제목 속 ♡, ☆, ！ 같은 기호는 사이트마다 다르게 적으므로, 기호로 나눈 것 중 가장 긴 조각으로 찾습니다
+function lyrics(a, song) {
+  const size = w => [...w].reduce((n, c) => n + (c > '~' ? 3 : 1), 0);
+  const words = song.title.normalize('NFC').split(/ \(| \/ |[!?]|feat\.|[^\p{L}\p{N}\p{M}・\x20-\x7e]/u).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, ''));
+  a.href = `https://www.uta-net.com/search/?Aselect=2&Bselect=&Keyword=${encodeURIComponent(words.sort((x, y) => size(y) - size(x))[0])}&sort=6`;
+  a.textContent = t.lyrics; a.hidden = false;
+}
 // 스포티파이는 곡을 미리 올려 두므로 바로 틉니다. YouTube는 틀 때마다 광고가 붙을 수 있어 카드가 멈춘 뒤 잠깐 기다립니다
 const previewLater = (song, onEnd) => { clearTimeout(settle); if (cfg.autoPreview) settle = setTimeout(() => preview(song, onEnd), SPOTIFY ? 120 : cfg.previewDelay * 1000); };
 const preview = (song, onEnd) => {
@@ -159,41 +167,50 @@ const preview = (song, onEnd) => {
 
 // MV 장면: 카드를 누르면 YouTube가 영상마다 뽑아 둔 장면 세 장이 한 장씩 나오고, 한 번 더 누르면 처음 그림으로 돌아옵니다.
 // 스포티파이 약관이 노래에 슬라이드쇼를 맞추는 것을 막으므로, 시간에 맞춰 저절로 바꾸지 않고 누를 때만 바꿉니다
-const SCENES = 3, source = song => song.scenes || (song.audio ? null : song.id); // 음원 영상(audio)은 그림이 하나뿐이라 장면이 없습니다
-function scene(id, n) { // n번째 장면을 카드에 올려 둡니다 (아직 보이지 않습니다)
-  const have = $('pic').querySelectorAll('.scene')[n - 1]; if (have || !id || n > SCENES) return have;
-  const img = el('img', 'scene'); img.alt = ''; img.draggable = false; img.src = `https://i.ytimg.com/vi/${id}/maxres${n}.jpg`;
+// scenes에 다른 영상 ID를 적으면 그 영상의 세 장면을, ["영상ID/2", "영상ID/3"]처럼 적으면 그 장면만 씁니다. 음원 영상(audio)은 그림이 하나뿐이라 장면이 없습니다
+const scenes = s => Array.isArray(s.scenes) ? s.scenes : s.audio && !s.scenes ? [] : [1, 2, 3].map(n => `${s.scenes || s.id}/${n}`);
+function scene(song, n) { // n번째 장면을 카드에 올려 둡니다 (아직 보이지 않습니다)
+  const have = $('pic').querySelectorAll('.scene')[n - 1], at = scenes(song)[n - 1]; if (have || !at) return have;
+  const img = el('img', 'scene'); img.alt = ''; img.draggable = false; img.src = `https://i.ytimg.com/vi/${at.replace('/', '/maxres')}.jpg`;
   $('pic').append(img); return img;
 }
 async function flip(song) {
-  const id = source(song); if (!id) return;
-  const at = [...$('pic').querySelectorAll('.scene')].findIndex(i => i.classList.contains('on')), next = scene(id, at + 2);
+  if (!scenes(song).length) return;
+  const at = [...$('pic').querySelectorAll('.scene')].findIndex(i => i.classList.contains('on')), next = scene(song, at + 2);
   const ok = next && await next.decode().then(() => next.naturalWidth > 120, () => false);
   if (next && !next.isConnected) return; // 받는 동안 다른 카드로 넘어갔습니다
   for (const i of $('pic').querySelectorAll('.scene')) {
     const on = i.classList.contains('on'); i.className = 'scene' + (ok && i === next ? ' on' : on ? (ok ? ' was' : ' out') : '');
   }
-  if (ok) scene(id, at + 3);
+  if (ok) scene(song, at + 3);
 }
-const warmUp = song => { if (SPOTIFY) { clearTimeout(warm); warm = setTimeout(() => scene(source(song), 1), 900); } };
+const warmUp = song => { if (SPOTIFY) { clearTimeout(warm); warm = setTimeout(() => scene(song, 1), 900); } };
 
-/* ---------- 첫 카드: 음량 맞추기와 조작법 ---------- */
+/* ---------- 첫 카드들: 음량 맞추기와 조작법 ---------- */
+// config.json의 first에 적은 곡들을 달마다 고를 때와 똑같이 넘겨 봅니다. 아래로 밀면 고르는 대신 시작합니다
 function howto() {
-  const song = cfg.first, videos = [...song.videos];
+  const list = cfg.first, n = list.length; let i = 0, dir = 1, videos;
   const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down), SPOTIFY ? el('span', '', '◎  ' + t.tap) : null); guide.id = 'howto';
-  face({ song, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
-  $('deck').classList.add('first'); $('volume').hidden = !VOLUME; cue(song);
-  // 음량을 맞출 수 있도록 넘어갈 때까지 되풀이합니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
-  const sing = () => SPOTIFY ? player.play({ song, at: $('sound'), loop: true }) : player.play({ id: videos[0], start: startOf(song), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
-  const later = () => { clearTimeout(settle); settle = setTimeout(sing, cfg.previewDelay * 1000); }, still = () => $('card').classList.remove('demo');
+  const draw = () => {
+    const s = list[i]; videos = [...(s.videos || [s.id])];
+    $('pic').replaceChildren(thumb(s.id)); wheel($('count'), n, i);
+    cue(s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(1)]);
+  };
+  face({ song: list[i], solo: n < 2, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
+  $('deck').classList.add('first'); $('volume').hidden = !VOLUME; draw();
+  // 음량을 맞출 수 있도록 넘길 때까지 되풀이합니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
+  const sing = () => SPOTIFY ? player.play({ song: list[i], at: $('sound'), loop: true }) : player.play({ id: videos[0], start: startOf(list[i]), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
+  const later = ms => { clearTimeout(settle); settle = setTimeout(sing, ms); warmUp(list[i]); }, still = () => $('card').classList.remove('demo');
   if (SPOTIFY) $('card').classList.add('demo'); // YouTube는 영상이 카드 위에 있어 카드를 움직여 보일 수 없습니다
-  const hold = put(cfg.sleeveSeconds);
+  const hold = put(cfg.sleeveSeconds), wait = cfg.previewDelay * 1000;
   deck.setHandlers({
     ...hold, beforeKeep() { still(); hold.beforeKeep(); }, lift() { still(); lift(); },
-    settle: later, tapCard: SPOTIFY ? () => { still(); flip(song); } : sing, turn() {}, keep() { state.seen = true; onward(0); },
+    settle: () => later(SPOTIFY ? 120 : wait), tapCard: SPOTIFY ? () => { still(); flip(list[i]); } : sing,
+    turn: n > 1 ? d => { dir = d; i = (i + d + n) % n; draw(); } : null, drag: nudge,
+    keep() { state.seen = true; onward(0); },
   });
   $('top').onclick = null; $('under').onclick = () => deck.keep();
-  prepare([firstOf(1)]); later(); warmUp(song);
+  later(wait);
 }
 {
   const [bar, out] = ['input', 'output'].map(k => $('volume').querySelector(k)), print = () => { out.textContent = volume; };
@@ -215,7 +232,7 @@ function month(m) {
   const draw = () => {
     const s = list[i]; state.view[m] = s.id;
     $('pic').replaceChildren(thumb(s.id)); $('name').textContent = s.title; $('who').textContent = singer(s); wheel($('count'), n, i);
-    cue(s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(m + 1)]);
+    cue(s); lyrics($('lyrics'), s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(m + 1)]);
   };
   // 노래가 끝나면 다음 카드로 넘어갑니다. 넘어온 카드가 소리 없는 곡이면 잠깐 보여 주고 또 넘어갑니다
   const next = SPOTIFY && n > 1 ? () => deck.idle() && (deck.turn(-1), auto = true) : undefined;
@@ -237,7 +254,7 @@ function most() {
   let song = state.draft || byId.get(state.most) || null;
   const draw = () => {
     face({ song, solo: true, title: song ? song.title : t.one, sub: song && singer(song), find: song ? t.findOther : t.find, under: t.skip, top: t.question });
-    if (song) cue(song);
+    if (song) { cue(song); lyrics($('lyrics'), song); }
     deck.setHandlers({
       ...put(cfg.sleeveSecondsMost), lift, canKeep: () => !!song, empty: open, settle: () => { if (song) { warmUp(song); previewLater(song); } }, tapCard: () => !song ? open() : SPOTIFY ? flip(song) : preview(song),
       keep() { state.most = song.id; finish(); },
@@ -249,7 +266,7 @@ function most() {
   const open = () => visit(find, { close() { song = state.draft || song; draw(); } });
   function find() {
     lift(); if (SPOTIFY) { player.hide(); $('deck').classList.remove('listen'); }
-    $('stage').hidden = true; $('tree').hidden = false; $('under').textContent = t.close; $('under').onclick = () => back();
+    $('stage').hidden = $('lyrics').hidden = true; $('tree').hidden = false; $('under').textContent = t.close; $('under').onclick = () => back();
     openTree($('tree'), tree, {
       gen: g => nameOf(g.name), member: memberName, together: t.together, all: members.all[lang],
       others: (s, me) => s.credit || (me && s.by?.length > 1 ? s.by.filter(x => x !== me).map(memberName).join(', ') : ''),
@@ -315,7 +332,7 @@ function watch(order) {
     if (v.hidden) return; if (n >= order.length) return back();
     const i = order[n++], s = view.songs[i], left = all.slice(all.indexOf(i)).map(k => view.songs[k].id);
     link.textContent = s.audio && left.length < 2 ? t.listen : t.youtube; link.href = left.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${left.join()}` : `https://www.youtube.com/watch?v=${s.id}`;
-    pic.replaceChildren(thumb(s.id)); if (SPOTIFY) caption($('viewSound'), s);
+    pic.replaceChildren(thumb(s.id)); lyrics($('viewLyrics'), s); if (SPOTIFY) caption($('viewSound'), s);
     if (SPOTIFY && !s.spotify) player.hide(); else player.play({ song: s, id: s.id, at: SPOTIFY ? $('viewSound') : pic, start: sec(s.start) || 0, onEnd: step });
     if (n < order.length) prepare([view.songs[order[n]]]);
   };

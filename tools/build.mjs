@@ -3,14 +3,14 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const out = process.argv[2] ?? '_site';
 await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true });
-for (const f of ['index.html', 'about.html', 'lab.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'data', 'icons']) await cp(f, `${out}/${f}`, { recursive: true });
+for (const f of ['index.html', 'about.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'data', 'icons']) await cp(f, `${out}/${f}`, { recursive: true });
 await writeFile(`${out}/.nojekyll`, '');
 // 고친 내용이 바로 보이도록 파일 주소에 내용 기반 버전을 붙입니다 (GitHub Pages는 파일을 10분간 캐시합니다)
 const js = await readdir('js'), code = await Promise.all([...js.map(f => `js/${f}`), 'css/style.css', 'index.html'].map(f => readFile(f, 'utf8')));
 const v = createHash('sha256').update(code.join()).digest('hex').slice(0, 8);
 for (const f of js) await writeFile(`${out}/js/${f}`, (await readFile(`js/${f}`, 'utf8')).replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${v}'`));
 await writeFile(`${out}/index.html`, (await readFile('index.html', 'utf8')).replace('css/style.css"', `css/style.css?v=${v}"`).replace('js/app.js"', `js/app.js?v=${v}"`));
-const { year } = JSON.parse(await readFile('data/config.json')), songs = JSON.parse(await readFile('data/songs.json'));
+const { year, first } = JSON.parse(await readFile('data/config.json')), songs = JSON.parse(await readFile('data/songs.json'));
 const members = JSON.parse(await readFile('data/members.json'));
 // 데이터 검사: 잘못된 항목이 있으면 배포하지 않습니다
 const bad = [];
@@ -21,6 +21,7 @@ const ids = new Set(); for (const s of songs) {
   if (s.group ? s.group !== 'all' && !members.generations.some(g => g.id === s.group) : !s.by?.length || s.by.some(m => !members.members[m])) bad.push(`${s.title}: by 또는 group이 멤버 목록에 없습니다`);
   if (s.spotify && !/^(album:)?[A-Za-z0-9]{22}$/.test(s.spotify)) bad.push(`${s.title}: spotify 주소가 올바르지 않습니다`);
 }
+for (const s of first) if (!/^[\w-]{11}$/.test(s.id) || s.spotify && !/^[A-Za-z0-9]{22}$/.test(s.spotify)) bad.push(`튜토리얼 카드 ${s.title}: id 또는 spotify가 올바르지 않습니다`);
 if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
 for (const { id } of songs) {
   await mkdir(`${out}/s/v${id}`, { recursive: true });

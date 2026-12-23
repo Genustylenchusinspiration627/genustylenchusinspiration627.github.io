@@ -2,7 +2,11 @@
   "year": 2026,
   "cutoff": "2026-12-23",
   "sound": "spotify",
-  "first": { "id": "Tec7EsQKlKk", "videos": ["Tec7EsQKlKk", "yCu99zgcb4g", "9RNHN9VT7p8"], "scenes": "yCu99zgcb4g", "title": "Ridin' on Dreams", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "1IMmcJlv9tq9e59HklkzCh" },
+  "first": [
+    { "id": "Tec7EsQKlKk", "videos": ["Tec7EsQKlKk", "yCu99zgcb4g", "9RNHN9VT7p8"], "scenes": "yCu99zgcb4g", "title": "Ridin' on Dreams", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "1IMmcJlv9tq9e59HklkzCh" },
+    { "id": "vQOPE6kHeoU", "title": "Shiny Smily Story (2022 ver.)", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "3yPCSuup9ZmAvRuQZrKjC0" },
+    { "id": "SYa5q4Yp7Ng", "videos": ["k0usYxw3pko"], "scenes": ["SYa5q4Yp7Ng/2", "SYa5q4Yp7Ng/3"], "title": "Our Bright Parade", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "4fuwpHWlsoPUTFXEWhHC6l" }
+  ],
   "volume": 30,
   "autoPreview": true,
   "previewDelay": 1,
