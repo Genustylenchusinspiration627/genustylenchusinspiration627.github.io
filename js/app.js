@@ -1,5 +1,5 @@
 import { $, el, thumb, calm } from './util.js';
-import { wheel } from './wheel.js';
+import { wheel, nudge } from './wheel.js';
 import * as youtube from './player.js';
 import * as spotify from './spotify.js';
 import * as sound from './sound.js';
@@ -184,7 +184,7 @@ function month(m) {
   deck.setHandlers({
     ...put(cfg.sleeveSeconds), lift() { auto = false; lift(); }, tapCard: () => preview(list[i], next),
     settle() { if (SPOTIFY && !list[i].spotify) { clearTimeout(settle); if (auto) settle = setTimeout(next, 4000); } else previewLater(list[i], next); },
-    turn: n > 1 ? d => { dir = d; i = (i + d + n) % n; draw(); } : null,
+    turn: n > 1 ? d => { dir = d; i = (i + d + n) % n; draw(); } : null, drag: nudge,
     keep() { state.picks[m] = list[i].id; onward(m); },
   });
   deck.enter();

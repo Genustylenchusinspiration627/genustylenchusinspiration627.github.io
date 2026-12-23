@@ -1,15 +1,34 @@
-// 그 달에 몇 곡이 있는지 막대로 보여 줍니다. 가운데 네모가 지금 카드이고, 카드를 넘기면 한 칸씩 돕니다.
-export function wheel(box, n, i) {
-  box.setAttribute('aria-label', `${i + 1} / ${n}`);
-  if (n < 2) return box.replaceChildren();
-  if (box.children.length !== n) box.replaceChildren(...Array.from({ length: n }, () => document.createElement('i')));
-  const side = Math.floor(n / 2), reach = Math.min(20 + (side - 1) * 9, Math.min(126, box.clientWidth / 2 - 4)); // 가운데에서 끝 막대까지의 거리
-  [...box.children].forEach((bar, j) => {
-    let k = ((j - i) % n + n) % n; if (k > side) k -= n; // 가운데에서 몇 번째인지
-    const d = Math.abs(k), far = side > 1 ? (d - 1) / (side - 1) : 0; // 0: 가운데 바로 옆, 1: 맨 끝
-    const x = d ? Math.sign(k) * (20 + (reach - 20) * (n > 9 ? Math.sin(far * Math.PI / 2) : far)) : 0; // 곡이 많으면 끝으로 갈수록 촘촘하게 돌아 들어갑니다
-    const jump = bar.k == null || Math.abs(k - bar.k) > 1; if (jump) bar.style.transition = 'none'; // 끝에서 반대쪽 끝으로 넘어가는 막대는 바로 옮깁니다
-    bar.className = d ? '' : 'on'; bar.style.transform = `translateX(${x}px) translateX(-50%)`; bar.style.opacity = d ? 1 - far * .7 : 1; bar.k = k;
-    if (jump) { bar.offsetWidth; bar.style.transition = ''; }
+// 그 달에 몇 곡이 있는지 보여 주는 다이얼입니다. 눈금 하나가 한 곡이고, 가운데 긴 눈금이 지금 카드입니다. 카드를 밀면 손가락을 따라 돌아갑니다.
+import { calm } from './util.js';
+const GAP = 11, HALF = 118; // 가운데 눈금 사이 간격, 다이얼의 가장 큰 반지름 (px)
+let box, n = 0, at = 0, to = 0, pull = 0, raf = 0, last = 0; // at: 지금 가운데에 온 자리(소수 가능), to: 가야 할 자리, pull: 손가락이 민 만큼
+
+function draw() {
+  const turn = Math.PI / (n + 2), r = Math.min(HALF, GAP / Math.sin(turn));
+  [...box.children].forEach((mark, j) => {
+    let k = ((j - at) % n + n) % n; if (k > n / 2) k -= n; // 가운데에서 몇 칸 떨어져 있는지
+    const face = Math.cos(k * turn), near = Math.exp(-k * k * 1.5); // 앞을 보고 있는 정도, 가운데에 가까운 정도
+    mark.style.transform = `translateX(${r * Math.sin(k * turn)}px) scale(${.55 + .45 * near}, ${.34 + .12 * face + .54 * near})`;
+    mark.style.opacity = Math.max(near, .62 * face ** 1.5);
   });
 }
+function spin(t) {
+  const goal = to + pull; at += (goal - at) * (1 - Math.exp(-Math.min(50, Math.max(0, t - last)) / 75)); last = t;
+  if (Math.abs(goal - at) < .003) { at = goal; raf = 0; } else raf = requestAnimationFrame(spin);
+  draw();
+}
+function go() {
+  if (calm()) { at = to; draw(); } else if (!raf) { last = performance.now(); raf = requestAnimationFrame(spin); }
+}
+export function wheel(el, count, i) {
+  el.setAttribute('aria-label', `${i + 1} / ${count}`);
+  if (count < 2) return el.replaceChildren();
+  if (box === el && n === count && el.children.length === count) {
+    let d = ((i - to) % n + n) % n; if (d && (pull < 0 || !pull && d > n / 2)) d -= n; // 민 쪽으로, 아니면 가까운 쪽으로 돌립니다
+    to += d; pull = 0; return go();
+  }
+  box = el; n = count; at = to = i; pull = 0;
+  el.replaceChildren(...Array.from({ length: n }, () => document.createElement('i'))); draw();
+}
+// 카드를 미는 동안 따라 돌립니다 (한 장을 다 밀면 1 또는 -1)
+export function nudge(f) { if (box?.children.length) { pull = f; go(); } }

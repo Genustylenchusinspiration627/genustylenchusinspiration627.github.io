@@ -19,7 +19,7 @@ export async function keep() {
 export async function turn(d) {
   if (busy || !on.turn) return back();
   busy = true; const w = view.offsetWidth;
-  on.lift?.();
+  on.lift?.(); on.drag?.(-d);
   await animate(card, [{ transform: T(dx, 0, dx * .02) }, { transform: T(d * w, 0, d * 7) }], 180, 'ease-in');
   on.turn(-d);
   await animate(card, [{ transform: T(-d * w, 0, -d * 7) }, { transform: 'none' }], 220, 'ease-out');
@@ -31,7 +31,7 @@ export async function enter() {
   busy = false; on.settle?.();
 }
 async function back() {
-  const a = T(dx, dy, dx * .02); dx = dy = 0;
+  const a = T(dx, dy, dx * .02); dx = dy = 0; on.drag?.(0);
   await animate(card, [{ transform: a }, { transform: 'none' }], 180); on.settle?.();
 }
 
@@ -47,7 +47,7 @@ addEventListener('pointermove', e => {
     axis = Math.abs(X) > Math.abs(Y) ? 'x' : 'y'; moved = true;
     stage.setPointerCapture?.(e.pointerId); on.lift?.();
   }
-  if (axis === 'x') dx = on.turn ? X : X * .2; else dy = Math.max(0, Math.min(view.offsetHeight * .85, on.canKeep?.() === false ? Y * .2 : Y));
+  if (axis === 'x') { dx = on.turn ? X : X * .2; on.drag?.(-dx / view.offsetWidth); } else dy = Math.max(0, Math.min(view.offsetHeight * .85, on.canKeep?.() === false ? Y * .2 : Y));
   card.style.transform = T(dx, dy, dx * .02);
 });
 function up(ok) {
