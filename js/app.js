@@ -46,7 +46,7 @@ function setLang(l) {
 
 /* ---------- 고른 카드와 공유 주소 ---------- */
 // 고른 카드는 이 화면이 열려 있는 동안만 기억합니다. 다시 들어오면 처음부터 시작합니다.
-let state = { picks: {}, most: null, draft: null, at: 1, seen: false, done: false, seed: 1 }; // draft: 고르는 중인 올해의 한 곡
+let state = { picks: {}, view: {}, most: null, draft: null, at: 1, seen: false, done: false, seed: 1 }; // view: 달마다 마지막으로 본 카드, draft: 고르는 중인 올해의 한 곡
 try { localStorage.removeItem(`recap-${cfg.year}`); } catch { /* 예전에 저장된 기록을 지웁니다 */ }
 const newSeed = () => 1 + Math.floor(Math.random() * 2e9);
 // 월별 카드 + 올해의 most. 이미 고른 곡이 most면 그 카드가 크게 바뀝니다.
@@ -68,20 +68,23 @@ function readShared() {
 }
 
 /* ---------- 화면 전환 ---------- */
-let settle;
+let settle, warm; // settle: 카드가 멈춘 뒤 노래 틀기, warm: 장면 미리 받기
+const rest = () => { clearTimeout(settle); clearTimeout(warm); };
 function show(id) {
-  clearTimeout(settle); player.hide();
+  rest(); player.hide();
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
 }
 // 화면이 바뀔 때마다 방문 기록을 남깁니다. 휴대폰의 뒤로 가기를 누르면 바로 앞 화면으로 갑니다.
+// 음량 맞추는 카드부터 올해의 한 곡까지는 한 화면으로 칩니다(step). 달마다 기록을 남기면 뒤로 갈 때마다 앞 노래가 다시 나옵니다.
 // close가 있는 것은 화면 위에 겹쳐 뜬 창이라, 뒤로 가면 그 창만 닫습니다
 const KEY = Math.random().toString(36).slice(2), trail = []; let pos = 0, leaving = false, then = null;
 function visit(fn, { close, replace, url = '' } = {}) {
-  if (!replace) pos++;
-  trail.length = pos; trail[pos] = { fn, close };
+  if (!replace) trail.length = ++pos;
+  trail[pos] = { fn, close };
   history[replace ? 'replaceState' : 'pushState']({ key: KEY, pos }, '', url || undefined);
   fn();
 }
+const step = fn => visit(fn, { replace: true });
 function back(after) { if (leaving) return; leaving = true; then = after || null; setTimeout(() => { leaving = false; }, 400); history.back(); }
 addEventListener('popstate', e => {
   leaving = false; const from = pos, f = then; then = null;
@@ -122,12 +125,12 @@ function face({ song, title, sub, solo, find, under, top }) {
   $('pic').replaceChildren(...(song ? [thumb(song.id)] : []));
   $('name').replaceChildren(title ?? ''); $('who').textContent = sub ?? ''; $('count').replaceChildren();
   $('find').hidden = !find; $('find').textContent = find ?? '';
-  $('under').textContent = under ?? ''; $('top').textContent = top ?? '';
+  $('under').textContent = under ?? ''; $('top').textContent = top ?? ''; $('top').title = ''; $('top').classList.remove('prev');
   $('grab').style.minHeight = find && !SPOTIFY ? '96px' : '';
 }
-const put = ms => ({ keepMs: ms * 1000, beforeKeep() { clearTimeout(settle); player.fade(); if (!player.isMuted()) sound.sleeve(ms, cfg.sleeveVolume * volume / 100); } });
+const put = ms => ({ keepMs: ms * 1000, beforeKeep() { rest(); player.fade(); if (!player.isMuted()) sound.sleeve(ms, cfg.sleeveVolume * volume / 100); } });
 // 스포티파이는 다음 카드가 올 때까지 소리를 끊지 않습니다. YouTube는 카드 위에 겹쳐 있어 바로 치웁니다
-const lift = () => { clearTimeout(settle); if (!SPOTIFY) player.hide(); };
+const lift = () => { rest(); if (!SPOTIFY) player.hide(); };
 const prepare = songs => { for (const s of songs) if (s) new Image().src = `https://i.ytimg.com/vi/${s.id}/hq720.jpg`; if (SPOTIFY) player.prepare(songs); };
 const cue = song => { if (!SPOTIFY) return; caption($('sound'), song, true); song.spotify ? player.cue(song, $('sound')) : player.hide(); };
 // 스포티파이 주소가 없는 곡은 플레이어 자리에 제목을 적고 YouTube로 안내합니다
@@ -143,10 +146,30 @@ const preview = (song, onEnd) => {
   const c = clip(song, cfg.previewSeconds); if (song.end != null) c.end = sec(song.end); player.play({ id: song.id, ...c, at: $('pic') });
 };
 
+// MV 장면: 카드를 누르면 YouTube가 영상마다 뽑아 둔 장면 세 장이 한 장씩 나오고, 한 번 더 누르면 처음 그림으로 돌아옵니다.
+// 스포티파이 약관이 노래에 슬라이드쇼를 맞추는 것을 막으므로, 시간에 맞춰 저절로 바꾸지 않고 누를 때만 바꿉니다
+const SCENES = 3, source = song => song.scenes || (song.audio ? null : song.id); // 음원 영상(audio)은 그림이 하나뿐이라 장면이 없습니다
+function scene(id, n) { // n번째 장면을 카드에 올려 둡니다 (아직 보이지 않습니다)
+  const have = $('pic').querySelectorAll('.scene')[n - 1]; if (have || !id || n > SCENES) return have;
+  const img = el('img', 'scene'); img.alt = ''; img.draggable = false; img.src = `https://i.ytimg.com/vi/${id}/maxres${n}.jpg`;
+  $('pic').append(img); return img;
+}
+async function flip(song) {
+  const id = source(song); if (!id) return;
+  const at = [...$('pic').querySelectorAll('.scene')].findIndex(i => i.classList.contains('on')), next = scene(id, at + 2);
+  const ok = next && await next.decode().then(() => next.naturalWidth > 120, () => false);
+  if (next && !next.isConnected) return; // 받는 동안 다른 카드로 넘어갔습니다
+  for (const i of $('pic').querySelectorAll('.scene')) {
+    const on = i.classList.contains('on'); i.className = 'scene' + (ok && i === next ? ' on' : on ? (ok ? ' was' : ' out') : '');
+  }
+  if (ok) scene(id, at + 3);
+}
+const warmUp = song => { if (SPOTIFY) { clearTimeout(warm); warm = setTimeout(() => scene(source(song), 1), 900); } };
+
 /* ---------- 첫 카드: 음량 맞추기와 조작법 ---------- */
 function howto() {
   const song = cfg.first, videos = [...song.videos];
-  const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down)); guide.id = 'howto';
+  const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down), SPOTIFY ? el('span', '', '◎  ' + t.tap) : null); guide.id = 'howto';
   face({ song, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
   $('deck').classList.add('first'); $('volume').hidden = !VOLUME; cue(song);
   // 음량을 맞출 수 있도록 넘어갈 때까지 되풀이합니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
@@ -156,10 +179,10 @@ function howto() {
   const hold = put(cfg.sleeveSeconds);
   deck.setHandlers({
     ...hold, beforeKeep() { still(); hold.beforeKeep(); }, lift() { still(); lift(); },
-    settle: later, tapCard: sing, turn() {}, keep() { state.seen = true; onward(0); },
+    settle: later, tapCard: SPOTIFY ? () => { still(); flip(song); } : sing, turn() {}, keep() { state.seen = true; onward(0); },
   });
   $('top').onclick = null; $('under').onclick = () => deck.keep();
-  prepare([firstOf(1)]); later();
+  prepare([firstOf(1)]); later(); warmUp(song);
 }
 {
   const [bar, out] = ['input', 'output'].map(k => $('volume').querySelector(k)), print = () => { out.textContent = volume; };
@@ -168,13 +191,18 @@ function howto() {
 }
 
 /* ---------- 월별 고르기 ---------- */
-const firstOf = m => { const list = monthSongs(m); return byId.get(state.picks[m]) || list[0]; };
-function onward(m) { const next = MONTHS.find(k => k > m && monthSongs(k).length); visit(next ? () => month(next) : most); }
+const firstOf = m => byId.get(state.picks[m] || state.view[m]) || monthSongs(m)[0]; // 고른 카드, 마지막으로 본 카드, 첫 카드 순서
+function onward(m) { const next = MONTHS.find(k => k > m && monthSongs(k).length); step(next ? () => month(next) : most); }
+// 왼쪽 위 글씨를 누르면 앞 달로 갑니다. 앞 달이 없으면 첫 화면으로 나갑니다
+function backTo(m) {
+  const prev = MONTHS.filter(k => k < m && monthSongs(k).length).pop();
+  $('top').classList.toggle('prev', !!prev); $('top').title = prev ? t.back : ''; $('top').onclick = () => prev ? step(() => month(prev)) : back();
+}
 function month(m) {
   state.at = m;
-  const list = monthSongs(m), n = list.length; let i = Math.max(0, list.findIndex(s => s.id === state.picks[m])), dir = 1, auto = false;
+  const list = monthSongs(m), n = list.length; let i = Math.max(0, list.indexOf(firstOf(m))), dir = 1, auto = false;
   const draw = () => {
-    const s = list[i];
+    const s = list[i]; state.view[m] = s.id;
     $('pic').replaceChildren(thumb(s.id)); $('name').textContent = s.title; $('who').textContent = singer(s); wheel($('count'), n, i);
     cue(s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(m + 1)]);
   };
@@ -182,13 +210,13 @@ function month(m) {
   const next = SPOTIFY && n > 1 ? () => deck.idle() && (deck.turn(-1), auto = true) : undefined;
   face({ song: list[i], solo: n < 2, under: t.nextMonth, top: monthName(m) }); draw();
   deck.setHandlers({
-    ...put(cfg.sleeveSeconds), lift() { auto = false; lift(); }, tapCard: () => preview(list[i], next),
-    settle() { if (SPOTIFY && !list[i].spotify) { clearTimeout(settle); if (auto) settle = setTimeout(next, 4000); } else previewLater(list[i], next); },
+    ...put(cfg.sleeveSeconds), lift() { auto = false; lift(); }, tapCard: () => SPOTIFY ? flip(list[i]) : preview(list[i], next),
+    settle() { warmUp(list[i]); if (SPOTIFY && !list[i].spotify) { clearTimeout(settle); if (auto) settle = setTimeout(next, 4000); } else previewLater(list[i], next); },
     turn: n > 1 ? d => { dir = d; i = (i + d + n) % n; draw(); } : null, drag: nudge,
     keep() { state.picks[m] = list[i].id; onward(m); },
   });
   deck.enter();
-  $('top').onclick = () => back(); $('top').title = t.back;
+  backTo(m);
   $('under').onclick = () => onward(m);
 }
 
@@ -201,11 +229,10 @@ function most() {
     face({ song, solo: true, title: song ? song.title : t.one, sub: song && singer(song), find: song ? t.findOther : t.find, under: t.skip, top: t.question });
     if (song) cue(song);
     deck.setHandlers({
-      ...put(cfg.sleeveSecondsMost), lift, canKeep: () => !!song, empty: open, settle: () => { if (song) previewLater(song); }, tapCard: () => song ? preview(song) : open(),
+      ...put(cfg.sleeveSecondsMost), lift, canKeep: () => !!song, empty: open, settle: () => { if (song) { warmUp(song); previewLater(song); } }, tapCard: () => !song ? open() : SPOTIFY ? flip(song) : preview(song),
       keep() { state.most = song.id; finish(); },
     });
-    $('find').onclick = open;
-    $('top').onclick = () => back();
+    $('find').onclick = open; backTo(13);
     $('under').onclick = () => { state.most = state.draft = null; finish(); };
     if (song) deck.enter();
   };
@@ -224,7 +251,7 @@ function most() {
 function closeTree() { $('tree').hidden = true; $('stage').hidden = false; }
 function finish() {
   const h = hand();
-  if (!h.songs.length) { visit(() => month(1)); toast(t.none); return; }
+  if (!h.songs.length) { step(() => month(1)); toast(t.none); return; }
   state.done = true; h.seed = state.seed = newSeed();
   visit(SPOTIFY ? () => board(h, true) : () => reel(h)); // 스포티파이 약관상 소리에 카드 넘김을 맞출 수 없어 하이라이트는 뺍니다
 }
@@ -262,7 +289,7 @@ function board(h, mine) {
   $('bShare').onclick = () => visit(() => capture(h), { close: () => shutCapture() });
   $('bNew').onclick = () => {
     if (mine && !confirm(t.restart)) return;
-    if (mine) state = { ...state, picks: {}, most: null, draft: null, at: 1, done: false };
+    if (mine) state = { ...state, picks: {}, view: {}, most: null, draft: null, at: 1, done: false };
     visit(entered ? route() : () => intro(), { url: location.pathname + location.search }); // 공유 주소로 들어왔으면 주소에서 카드 부분을 지웁니다
   };
   // 링크로 바로 들어온 사람은 소리와 비공식 안내를 먼저 봅니다

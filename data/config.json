@@ -2,7 +2,7 @@
   "year": 2026,
   "cutoff": "2026-12-23",
   "sound": "spotify",
-  "first": { "id": "Tec7EsQKlKk", "videos": ["Tec7EsQKlKk", "yCu99zgcb4g", "9RNHN9VT7p8"], "title": "Ridin' on Dreams", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "1IMmcJlv9tq9e59HklkzCh" },
+  "first": { "id": "Tec7EsQKlKk", "videos": ["Tec7EsQKlKk", "yCu99zgcb4g", "9RNHN9VT7p8"], "scenes": "9RNHN9VT7p8", "title": "Ridin' on Dreams", "group": "all", "credit": "hololive IDOL PROJECT", "spotify": "1IMmcJlv9tq9e59HklkzCh" },
   "volume": 30,
   "autoPreview": true,
   "previewDelay": 1,

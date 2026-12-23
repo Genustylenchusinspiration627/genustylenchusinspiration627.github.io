@@ -63,5 +63,5 @@ grab.addEventListener('click', () => { if (moved) { moved = false; return; } dx 
 addEventListener('keydown', e => {
   if ($('deck').hidden || $('stage').hidden || busy || e.target.matches?.('input')) return; // 음량 막대의 방향키는 그대로 둡니다
   dx = dy = 0;
-  if (e.key === 'ArrowLeft') turn(1); else if (e.key === 'ArrowRight') turn(-1); else if (e.key === 'ArrowDown') { e.preventDefault(); keep(); }
+  if (e.key === 'ArrowLeft') turn(1); else if (e.key === 'ArrowRight') turn(-1); else if (e.key === 'ArrowDown') { e.preventDefault(); keep(); } else if (e.key === 'ArrowUp') { e.preventDefault(); on.tapCard?.(); }
 });

@@ -40,9 +40,16 @@ h1 { font-size: 1.35rem; line-height: 1.3; font-weight: 600; white-space: nowrap
 .pic { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: var(--empty); display: grid; place-items: center; overflow: hidden; }
 .pic img { width: 100%; height: 100%; object-fit: contain; display: block; -webkit-user-drag: none; }
 .pic:has(img) { background: var(--paper); }
+/* MV 장면: 누를 때마다 썸네일 위로 한 장씩 겹쳐집니다 */
+#pic { position: relative; }
+.scene { position: absolute; inset: 0; opacity: 0; }
+.scene.on { opacity: 1; z-index: 2; transition: opacity .5s; }
+.scene.was { opacity: 1; z-index: 1; }
+.scene.out { z-index: 2; transition: opacity .5s; }
 
 /* 고르기 */
 .top { align-self: flex-start; min-height: 44px; padding: 0 8px; font-weight: 600; font-size: 1.1rem; }
+.top.prev::before { content: "‹"; margin-right: .4em; }
 #stage { touch-action: none; user-select: none; -webkit-user-select: none; text-align: center; }
 .view { position: relative; padding: 16px 10px 14px; overflow: hidden; }
 #card { position: relative; z-index: 1; will-change: transform; }
@@ -139,4 +146,6 @@ h1 { font-size: 1.35rem; line-height: 1.3; font-weight: 600; white-space: nowrap
 #turn { display: none; position: fixed; inset: 0; z-index: 20; background: var(--bg); place-items: center; }
 #turn svg { width: 90px; fill: none; stroke: var(--line); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) { #turn { display: grid; } }
-@media (prefers-reduced-motion: reduce) { .demo { animation: none; } }
+/* 키가 작은 화면에서도 첫 카드가 한눈에 들어오게 글 사이를 좁힙니다 */
+@media (max-height: 640px) { .listen.first #grab { padding: 14px 14px 6px; } #grab #howto { gap: 4px; } }
+@media (prefers-reduced-motion: reduce) { .demo { animation: none; } #pic .scene { transition: none; } }
