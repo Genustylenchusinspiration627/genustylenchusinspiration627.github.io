@@ -7,6 +7,8 @@ const SIZE = 3; // 지금 곡 + 미리 올려 둔 두 곡
 const NOTICE = 19000;
 // 곡마다 플레이어를 새로 만듭니다. 하나에 곡을 바꿔 끼우면 뒤로 가기를 눌렀을 때 앞 곡으로 돌아가 버립니다
 const slots = [];
+/*임시*/ const T0 = performance.now(), pre = /[?&]log/.test(location.search) && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'plog', style: 'position:fixed;left:0;top:44px;z-index:99;margin:0;font:9px/1.25 monospace;background:#fffc;pointer-events:none;white-space:pre-wrap;max-height:120px;overflow:hidden' }));
+/*임시*/ const plog = m => { if (pre) pre.textContent = ((performance.now() - T0) / 1000).toFixed(1) + ' ' + m + '\n' + pre.textContent; }, sh = u => u.slice(-4);
 let api, text = {}, now = null, spot = null, wanted = [], again, later;
 const uri = s => 'spotify:' + (s.spotify.includes(':') ? s.spotify : 'track:' + s.spotify);
 const find = u => slots.find(s => s.uri === u), cur = () => now && find(now.uri);
@@ -26,17 +28,17 @@ addEventListener('resize', () => { const s = cur(); if (s) place(s.box); });
 function open(u) {
   while (slots.length >= SIZE) close(slots.find(s => s !== cur() && !wanted.includes(s.uri)) || slots.find(s => s !== cur()));
   const box = el('div', 'spot off', el('div')), s = { uri: u, box, born: performance.now() };
-  slots.push(s); home.append(box); if (spot) place(box);
+  slots.push(s); home.append(box); if (spot) place(box); plog('만듦 ' + sh(u));
   api.createController(box.firstChild, { uri: u, width: '100%', height: 152 }, c => {
     s.sp = c; if (s.gone) return c.destroy();
-    c.addListener('ready', () => { if (s.ready) return; s.ready = true; if (s === cur()) { if (now.play) go(s); soon(); } else fill(); });
-    c.addListener('playback_started', () => heard(s));
+    c.addListener('ready', () => { plog('준비 ' + sh(u)); if (s.ready) return; s.ready = true; if (s === cur()) { if (now.play) go(s); soon(); } else fill(); });
+    c.addListener('playback_started', () => { plog('시작됨 ' + sh(u)); heard(s); });
     c.addListener('playback_update', ({ data }) => update(s, data));
   });
   return s;
 }
 function close(s) {
-  s.gone = true; clearTimeout(s.end); slots.splice(slots.indexOf(s), 1);
+  plog('치움 ' + sh(s.uri)); s.gone = true; clearTimeout(s.end); slots.splice(slots.indexOf(s), 1);
   try { s.sp?.destroy(); } catch { /* 이미 사라진 플레이어 */ }
   s.box.remove();
 }
@@ -67,7 +69,7 @@ export function cue(song, at) { show({ song, at, play: false }); }
 export function play(o) { const s = show({ ...o, play: true }); if (s?.ready) go(s); }
 function go(s) {
   if (s.begun) { if (s.paused) s.sp.resume(); return; }
-  s.sp.play();
+  plog('재생 누름 ' + sh(s.uri)); s.sp.play();
   again = setTimeout(() => { // 아직 준비 중이었다면 한 번 더 누르고, 그래도 안 되면 알려 줍니다
     if (s.begun || s !== cur()) return; s.sp.play();
     again = setTimeout(() => { if (!s.begun && s === cur()) noteEl.textContent = text.press; }, 2500);
@@ -86,6 +88,7 @@ function plan(s, left = Infinity) {
 function update(s, d) {
   if (s !== cur()) { if (!d.isPaused) s.sp.pause(); return; }
   const left = d.duration > 0 ? d.duration - d.position : Infinity, at = s.begun ? performance.now() - s.begun : 0;
+  { const k = [d.isPaused, d.isBuffering].join(); if (k !== s.lk) plog((d.isPaused ? '멈춤 ' : '재생 ') + sh(s.uri) + ' ' + d.position + '/' + d.duration); s.lk = k; }
   s.paused = d.isPaused;
   if (d.isPaused) {
     if (at > 5000 && (!(d.position > 0) || left < 1000)) done(s); // 끝까지 들어서 멈춘 것
