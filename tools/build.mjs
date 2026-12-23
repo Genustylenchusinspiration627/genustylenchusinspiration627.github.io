@@ -1,0 +1,32 @@
+// 배포할 폴더(_site)를 만듭니다. 곡마다 링크 미리보기용 페이지(s/v영상ID/)가 하나씩 생깁니다.
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+const out = process.argv[2] ?? '_site';
+await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true });
+for (const f of ['index.html', 'about.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'data', 'icons']) await cp(f, `${out}/${f}`, { recursive: true });
+await writeFile(`${out}/.nojekyll`, '');
+// 고친 내용이 바로 보이도록 파일 주소에 내용 기반 버전을 붙입니다 (GitHub Pages는 파일을 10분간 캐시합니다)
+const js = await readdir('js'), code = await Promise.all([...js.map(f => `js/${f}`), 'css/style.css', 'index.html'].map(f => readFile(f, 'utf8')));
+const v = createHash('sha256').update(code.join()).digest('hex').slice(0, 8);
+for (const f of js) await writeFile(`${out}/js/${f}`, (await readFile(`js/${f}`, 'utf8')).replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${v}'`));
+await writeFile(`${out}/index.html`, (await readFile('index.html', 'utf8')).replace('css/style.css"', `css/style.css?v=${v}"`).replace('js/app.js"', `js/app.js?v=${v}"`));
+const { year } = JSON.parse(await readFile('data/config.json')), songs = JSON.parse(await readFile('data/songs.json'));
+const members = JSON.parse(await readFile('data/members.json'));
+// 데이터 검사: 잘못된 항목이 있으면 배포하지 않습니다
+const bad = [];
+const ids = new Set(); for (const s of songs) {
+  if (!/^[\w-]{11}$/.test(s.id)) bad.push(`${s.title}: 영상 ID가 올바르지 않습니다`);
+  if (ids.has(s.id)) bad.push(`${s.title}: 같은 영상이 두 번 있습니다`); ids.add(s.id);
+  if (!s.title || !/^\d{4}-\d{2}(-\d{2})?$/.test(s.date)) bad.push(`${s.id}: title 또는 date가 올바르지 않습니다`);
+  if (s.group ? s.group !== 'all' && !members.generations.some(g => g.id === s.group) : !s.by?.length || s.by.some(m => !members.members[m])) bad.push(`${s.title}: by 또는 group이 멤버 목록에 없습니다`);
+  if (s.spotify && !/^(album:)?[A-Za-z0-9]{22}$/.test(s.spotify)) bad.push(`${s.title}: spotify 주소가 올바르지 않습니다`);
+}
+if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
+for (const { id } of songs) {
+  await mkdir(`${out}/s/v${id}`, { recursive: true });
+  await writeFile(`${out}/s/v${id}/index.html`, `<!doctype html><html><head><meta charset="utf-8"><title>This was my ${year}</title>
+<meta property="og:type" content="website"><meta property="og:title" content="This was my ${year}"><meta property="og:description" content="Unofficial, non-profit fan site">
+<meta property="og:image" content="https://i.ytimg.com/vi/${id}/hqdefault.jpg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="This was my ${year}"><meta name="twitter:image" content="https://i.ytimg.com/vi/${id}/hqdefault.jpg">
+<meta name="robots" content="noindex"><script>location.replace('../../'+location.hash)</script></head><body><a href="../../">How was your ${year}?</a></body></html>\n`);
+}
+console.log(`${songs.length}곡, ${out} 준비 완료`);
