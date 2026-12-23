@@ -149,8 +149,8 @@ function howto() {
   const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down)); guide.id = 'howto';
   face({ song, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
   $('deck').classList.add('first'); $('volume').hidden = !VOLUME; cue(song);
-  // 노래가 끝나면 카드가 저절로 들어가고 1월로 넘어갑니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
-  const sing = () => SPOTIFY ? preview(song, () => deck.idle() && (deck.keep(), true)) : player.play({ id: videos[0], start: startOf(song), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
+  // 음량을 맞출 수 있도록 넘어갈 때까지 되풀이합니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
+  const sing = () => SPOTIFY ? player.play({ song, at: $('sound'), loop: true }) : player.play({ id: videos[0], start: startOf(song), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
   const later = () => { clearTimeout(settle); settle = setTimeout(sing, cfg.previewDelay * 1000); }, still = () => $('card').classList.remove('demo');
   if (SPOTIFY) $('card').classList.add('demo'); // YouTube는 영상이 카드 위에 있어 카드를 움직여 보일 수 없습니다
   const hold = put(cfg.sleeveSeconds);
