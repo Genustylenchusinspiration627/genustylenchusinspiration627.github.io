@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>확인용 임시 페이지</title>
+<style>body{margin:0;font:13px/1.45 ui-monospace,monospace}#w>div{width:360px;height:152px;margin-bottom:6px}pre{white-space:pre-wrap;margin:6px}button{font:inherit;margin:3px;padding:6px 10px}</style></head><body><div id="b"></div><div id="w"></div><pre id="log"></pre>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
+<script>
+const T=['1IMmcJlv9tq9e59HklkzCh','2aQpmTVc26tkNVChUYzZcS','5EbiVKaJY7kkz13D8LC5CO','4vklBLTSGX3HkvPxpM3ONb','7LBfInXO5hVntSKulQVw2G'].map(x=>'spotify:track:'+x);
+const out=document.getElementById('log'),t0=performance.now(),now=()=>((performance.now()-t0)/1000).toFixed(2),say=s=>{out.textContent+=now()+' '+s+'\n'};
+let api;window.onSpotifyIframeApiReady=a=>{api=a;say('API 준비')};
+function make(name,uri){const d=document.createElement('div'),i=document.createElement('div');d.append(i);document.getElementById('w').append(d);const o={name,t:0,first:true,n:0,last:0,gaps:[]};
+  api.createController(i,{uri,width:'100%',height:152},c=>{o.c=c;c.addListener('ready',()=>{say(name+' ready +'+((performance.now()-o.t)/1000).toFixed(2));o.ready?.()});
+    c.addListener('playback_started',()=>say(name+' playback_started +'+((performance.now()-o.t)/1000).toFixed(2)));
+    c.addListener('playback_update',({data:d})=>{const p=performance.now();if(o.last)o.gaps.push(Math.round(p-o.last));o.last=p;if(!d.isPaused&&d.position>0&&o.first){o.first=false;say(name+' 소리 시작 +'+((p-o.t)/1000).toFixed(2)+' 위치 '+d.position+' / '+d.duration)}o.d=d;o.watch?.(d)})});o.t=performance.now();return o}
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),until=async(f,ms=9000)=>{const a=performance.now();while(!f()){if(performance.now()-a>ms)return false;await wait(20)}return true};
+const tests={
+ async 순서대로(){ // 하나로 곡을 바꿔 가며
+  const a=make('A',T[0]);await until(()=>a.c);let ok=false;a.ready=()=>ok=true;await until(()=>ok);a.first=true;a.t=performance.now();say('A 첫 재생 누름');a.c.play();await until(()=>!a.first);await wait(1500);
+  for(const u of T.slice(1,3)){ok=false;a.first=true;a.t=performance.now();say('A 새 곡 올림');a.c.loadEntity(u);await until(()=>ok);const r=performance.now();a.c.play();await until(()=>!a.first);say('  → 카드가 바뀌고 소리까지 '+((performance.now()-a.t)/1000).toFixed(2)+'초 (올리는 데 '+((r-a.t)/1000).toFixed(2)+')');await wait(1500)}
+  a.c.pause();say('신호 간격(ms) '+a.gaps.slice(-14).join(' '))},
+ async 미리올림(){
+  const b=make('B',T[3]),c=make('C',T[4]);let n=0;await until(()=>b.c&&c.c);b.ready=c.ready=()=>n++;await until(()=>n>=2,12000);await wait(1500);
+  for(const o of[b,c]){o.first=true;o.t=performance.now();o.c.play();await until(()=>!o.first);say('  → 미리 올린 '+o.name+' 소리까지 '+((performance.now()-o.t)/1000).toFixed(2)+'초');await wait(1200);o.c.pause();await wait(300)}},
+ async 시작지점(){
+  const e=make('E',T[1]);let ok=false;await until(()=>e.c);e.ready=()=>ok=true;await until(()=>ok);ok=false;e.first=true;e.t=performance.now();e.c.loadEntity(T[2],false,60);await until(()=>ok);e.c.play();await until(()=>!e.first);say('E 60초 지정 → 위치 '+e.d.position+' / '+e.d.duration);await wait(800);e.c.seek(15);await wait(1200);say('E seek(15) → 위치 '+e.d.position);e.c.seek(60);await wait(1200);say('E seek(60) → 위치 '+e.d.position+' 멈춤 '+e.d.isPaused);e.c.pause()},
+ async 끝(){
+  const f=make('F',T[2]);let ok=false;await until(()=>f.c);f.ready=()=>ok=true;await until(()=>ok);f.first=true;f.t=performance.now();f.c.play();await until(()=>!f.first);f.c.seek(25);let left;f.watch=d=>{const l=d.duration-d.position;if(!left&&!d.isPaused&&d.position>20000&&l<1600){left=setTimeout(()=>{f.c.pause();say('F 끝나기 전에 멈춤, 위치 '+f.d.position+' / '+f.d.duration)},Math.max(0,l-500))}};await wait(9000);say('F 마지막 상태 위치 '+f.d.position+' 멈춤 '+f.d.isPaused)}
+};
+for(const k in tests){const b=document.createElement('button');b.textContent=k;b.onclick=()=>tests[k]();document.getElementById('b').append(b)}
+</script></body></html>
