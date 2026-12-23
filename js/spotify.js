@@ -8,6 +8,7 @@ const NOTICE = 19000;
 // 곡마다 플레이어를 새로 만듭니다. 하나에 곡을 바꿔 끼우면 뒤로 가기를 눌렀을 때 앞 곡으로 돌아가 버립니다
 const slots = [];
 /*임시*/ const T0 = performance.now(), pre = /[?&]log/.test(location.search) && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'plog', style: 'position:fixed;left:0;top:44px;z-index:99;margin:0;font:9px/1.25 monospace;background:#fffc;pointer-events:none;white-space:pre-wrap;max-height:120px;overflow:hidden' }));
+/*임시*/ if (pre) { const k = document.body.appendChild(Object.assign(document.createElement('b'), { id: 'pclock', style: 'position:fixed;right:4px;top:2px;z-index:99;font:11px monospace' })); setInterval(() => { const c = cur(); k.textContent = '시계 ' + ((performance.now() - T0) / 1000).toFixed(2) + ' 곡 ' + (c ? sh(c.uri) + ' ' + (c.begun ? ((performance.now() - c.begun) / 1000).toFixed(2) : '-') : '-'); }, 50); }
 /*임시*/ const plog = m => { if (pre) pre.textContent = ((performance.now() - T0) / 1000).toFixed(1) + ' ' + m + '\n' + pre.textContent; }, sh = u => u.slice(-4);
 let api, text = {}, now = null, spot = null, wanted = [], again, later;
 const uri = s => 'spotify:' + (s.spotify.includes(':') ? s.spotify : 'track:' + s.spotify);
