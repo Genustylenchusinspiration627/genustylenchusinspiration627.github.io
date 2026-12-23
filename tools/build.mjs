@@ -3,7 +3,7 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const out = process.argv[2] ?? '_site';
 await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true });
-for (const f of ['index.html', 'about.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'data', 'icons']) await cp(f, `${out}/${f}`, { recursive: true });
+for (const f of ['index.html', 'about.html', 'lab.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'data', 'icons']) await cp(f, `${out}/${f}`, { recursive: true });
 await writeFile(`${out}/.nojekyll`, '');
 // 고친 내용이 바로 보이도록 파일 주소에 내용 기반 버전을 붙입니다 (GitHub Pages는 파일을 10분간 캐시합니다)
 const js = await readdir('js'), code = await Promise.all([...js.map(f => `js/${f}`), 'css/style.css', 'index.html'].map(f => readFile(f, 'utf8')));
