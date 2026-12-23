@@ -1,15 +1,17 @@
-// 그 달에 몇 곡이 있는지 보여 주는 다이얼입니다. 눈금 하나가 한 곡이고, 가운데 긴 눈금이 지금 카드입니다. 카드를 밀면 손가락을 따라 돌아갑니다.
+// 그 달에 몇 곡이 있는지 점으로 보여 줍니다. 점 하나가 한 곡이고, 가운데 길쭉한 점이 지금 카드입니다. 카드를 밀면 손가락을 따라 돌아갑니다.
 import { calm } from './util.js';
-const GAP = 11, HALF = 118; // 가운데 눈금 사이 간격, 다이얼의 가장 큰 반지름 (px)
+const GAP = 11, HALF = 118; // 가운데 점 사이 간격, 점을 두른 원통의 가장 큰 반지름 (px)
 let box, n = 0, at = 0, to = 0, pull = 0, raf = 0, last = 0; // at: 지금 가운데에 온 자리(소수 가능), to: 가야 할 자리, pull: 손가락이 민 만큼
 
 function draw() {
   const turn = Math.PI / (n + 2), r = Math.min(HALF, GAP / Math.sin(turn));
-  [...box.children].forEach((mark, j) => {
+  [...box.children].forEach((dot, j) => {
     let k = ((j - at) % n + n) % n; if (k > n / 2) k -= n; // 가운데에서 몇 칸 떨어져 있는지
-    const face = Math.cos(k * turn), near = Math.exp(-k * k * 1.5); // 앞을 보고 있는 정도, 가운데에 가까운 정도
-    mark.style.transform = `translateX(${r * Math.sin(k * turn)}px) scale(${.55 + .45 * near}, ${.34 + .12 * face + .54 * near})`;
-    mark.style.opacity = Math.max(near, .62 * face ** 1.5);
+    const face = Math.cos(k * turn), near = Math.exp(-k * k * 2.2), long = Math.round(130 * near) / 10; // 앞을 보고 있는 정도, 가운데에 가까운 정도
+    const x = r * Math.sin(k * turn) + Math.sign(k) * 6 * Math.min(1, Math.abs(k)); // 가운데 점이 긴 만큼 양옆을 벌립니다
+    if (dot.long !== long) dot.style.width = (dot.long = long) + 'px';
+    dot.style.transform = `translate(${x}px) translate(-50%, -50%) scale(${.7 + .3 * face})`;
+    dot.style.opacity = Math.max(near, .4 * face);
   });
 }
 function spin(t) {
