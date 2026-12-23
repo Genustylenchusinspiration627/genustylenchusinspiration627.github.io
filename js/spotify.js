@@ -1,64 +1,98 @@
-// 스포티파이 플레이어 하나를 계속 돌려 씁니다. (config.json의 sound가 "spotify"일 때)
+// 스포티파이 플레이어. 다음에 나올 곡을 미리 올려 두어서, 카드를 넘기면 바로 소리가 납니다.
 // 스포티파이 약관에 따라 플레이어를 가리거나 바꾸지 않고, 소리에 영상이나 장면 넘김을 맞추지 않으며, YouTube 재생과 섞지 않습니다.
-const box = document.getElementById('spotify'), noteEl = document.getElementById('note');
-let api, sp, ready = false, loading = false, loaded = '', now = null, text = {}, again, begun = false, over = false, cut = 0;
-const uri = s => 'spotify:' + (s.spotify.includes(':') ? s.spotify : 'track:' + s.spotify), album = () => loaded.includes(':album:');
+import { el } from './util.js';
+const home = document.getElementById('phone'), noteEl = document.getElementById('note');
+const SIZE = 3; // 지금 곡 + 미리 올려 둔 두 곡
+// 곡마다 플레이어를 새로 만듭니다. 하나에 곡을 바꿔 끼우면 뒤로 가기를 눌렀을 때 앞 곡으로 돌아가 버립니다
+const slots = [];
+let api, text = {}, now = null, spot = null, wanted = [], again, later;
+const uri = s => 'spotify:' + (s.spotify.includes(':') ? s.spotify : 'track:' + s.spotify);
+const find = u => slots.find(s => s.uri === u), cur = () => now && find(now.uri);
 
 export const isMuted = () => false;
 export const setText = t => { text = t; };
 export function start() {
-  window.onSpotifyIframeApiReady = a => { api = a; if (now) open(); };
+  window.onSpotifyIframeApiReady = a => { api = a; if (now) show(now); soon(); };
   const s = document.createElement('script'); s.src = 'https://open.spotify.com/embed/iframe-api/v1'; s.async = true; document.head.append(s);
 }
-function place(el) {
-  const p = document.getElementById('phone').getBoundingClientRect(), r = el.getBoundingClientRect();
+function place(box) {
+  const p = home.getBoundingClientRect(), r = spot.getBoundingClientRect();
   Object.assign(box.style, { left: r.left - p.left + 'px', top: r.top - p.top + 'px', width: r.width + 'px', height: r.height + 'px' });
 }
-addEventListener('resize', () => { if (now && !box.classList.contains('off')) place(now.at); });
+addEventListener('resize', () => { const s = cur(); if (s) place(s.box); });
 
-function open() {
-  if (sp !== undefined) return;
-  sp = null; loaded = uri(now.song);
-  api.createController(box.firstElementChild, { uri: loaded, width: '100%', height: 152 }, c => {
-    sp = c;
-    // ready는 곡을 새로 올릴 때마다 옵니다
-    c.addListener('ready', () => { ready = true; loading = false; if (now && !load() && now.play) go(); });
-    c.addListener('playback_update', ({ data: d }) => {
-      // 앨범 주소는 첫 곡이 끝나면 다음 곡(반주)으로 저절로 넘어가므로 거기서 멈춥니다
-      if (cut > Date.now() && !d.isPaused && d.position < d.duration / 2) { cut = 0; sp.pause(); return; }
-      if (loading || !now?.play) return; // 새 곡을 올리는 동안 오는 신호는 앞 곡의 것입니다
-      if (!begun && !d.isPaused && d.position > 0) { begun = true; noteEl.textContent = ''; now.onStart?.(); }
-      // 미리듣기가 끝나면 멈췄다는 신호 없이 재생 위치만 끝에 닿습니다
-      if (begun && d.duration > 0 && d.position >= d.duration - 60) { const n = now; now = { ...n, play: false }; begun = false; over = true; cut = album() ? Date.now() + 4000 : 0; n.onEnd?.('end'); }
-    });
+function open(u) {
+  while (slots.length >= SIZE) close(slots.find(s => s !== cur() && !wanted.includes(s.uri)) || slots.find(s => s !== cur()));
+  const box = el('div', 'spot off', el('div')), s = { uri: u, box, born: performance.now() };
+  slots.push(s); home.append(box); if (spot) place(box);
+  api.createController(box.firstChild, { uri: u, width: '100%', height: 152 }, c => {
+    s.sp = c; if (s.gone) return c.destroy();
+    c.addListener('ready', () => { if (s.ready) return; s.ready = true; if (s === cur()) { if (now.play) go(s); soon(); } else fill(); });
+    c.addListener('playback_started', () => heard(s));
+    c.addListener('playback_update', ({ data }) => update(s, data));
   });
+  return s;
 }
-function load() { // 새로 올릴 곡이 있으면 올리고 true를 돌려줍니다
-  if (!ready || loaded === uri(now.song)) return false;
-  loaded = uri(now.song); put(); return true;
+function close(s) {
+  s.gone = true; clearTimeout(s.end); slots.splice(slots.indexOf(s), 1);
+  try { s.sp?.destroy(); } catch { /* 이미 사라진 플레이어 */ }
+  s.box.remove();
 }
-const put = () => { loading = true; over = false; cut = 0; sp.loadEntity(loaded); };
-function go() {
-  clearTimeout(again); begun = false;
-  if (over && album()) return put(); // 앨범은 반주로 넘어가 있을 수 있어 새로 올립니다. 준비되면 다시 여기로 옵니다
-  if (over) { over = false; sp.restart(); } else sp.play(); // 끝까지 나온 곡은 처음부터 다시 틉니다
+// 미리 올리기: 지금 곡이 나온 다음에 하나씩 올립니다
+function soon(ms = 1500) { clearTimeout(later); later = setTimeout(fill, ms); }
+function fill() {
+  if (!api || slots.some(s => !s.ready && performance.now() - s.born < 8000)) return;
+  const u = wanted.find(u => !find(u)); if (u) open(u);
+}
+export function prepare(songs) {
+  wanted = songs.filter(s => s?.spotify).map(uri).filter(u => u !== now?.uri).slice(0, SIZE - 1);
+  if (!cur() || cur().ready) soon();
+}
+
+function show(o) {
+  clearTimeout(again); noteEl.textContent = '';
+  const u = uri(o.song); let old = cur(), s = find(u);
+  if (s?.spent) { if (old === s) old = null; close(s); s = null; }
+  now = { ...o, uri: u }; spot = o.at;
+  if (old && old !== s) close(old);
+  if (!api) { if (o.play) again = setTimeout(() => { if (!api) noteEl.textContent = text.offlineSpotify; }, 10000); return null; }
+  s ||= open(u); place(s.box); s.box.classList.remove('off');
+  return s;
+}
+// 카드가 바뀌면 그 곡을 올려 둡니다. 소리는 play를 부를 때 납니다
+export function cue(song, at) { show({ song, at, play: false }); }
+// play({ song, at, start, onStart, onEnd })
+export function play(o) { const s = show({ ...o, play: true }); if (s?.ready) go(s); }
+function go(s) {
+  if (s.begun) { if (s.paused) s.sp.resume(); return; }
+  s.sp.play();
   again = setTimeout(() => { // 아직 준비 중이었다면 한 번 더 누르고, 그래도 안 되면 알려 줍니다
-    if (begun || !now?.play) return; sp.play();
-    again = setTimeout(() => { if (!begun && now?.play) noteEl.textContent = text.press; }, 2500);
-  }, 2000);
+    if (s.begun || s !== cur()) return; s.sp.play();
+    again = setTimeout(() => { if (!s.begun && s === cur()) noteEl.textContent = text.press; }, 2500);
+  }, 1500);
 }
-function calm() { clearTimeout(again); noteEl.textContent = ''; begun = false; }
-// 카드가 바뀌면 그 곡을 미리 올려 둡니다. 앞 곡은 새 곡이 올라오면서 멈추고, 새 곡은 play를 부를 때 나옵니다
-export function cue(song, at) {
-  calm(); now = { song, at, play: false }; place(at); box.classList.remove('off');
-  if (api) open(); load();
+function heard(s) {
+  if (s !== cur() || s.begun) return;
+  s.begun = true; now.play = true; clearTimeout(again); noteEl.textContent = ''; now.onStart?.(); soon(300);
 }
-// play({ song, at, onStart, onEnd })
-export function play(o) {
-  calm(); now = { ...o, play: true }; place(o.at); box.classList.remove('off');
-  if (api) open(); if (ready && !load() && !loading) go();
+function update(s, d) {
+  if (s !== cur()) { if (!d.isPaused) s.sp.pause(); return; }
+  clearTimeout(s.end); s.paused = d.isPaused; if (d.isPaused || !(d.position > 0)) return;
+  heard(s);
+  // 시작 지점은 한 곡 전체가 나올 때만 쓸 수 있습니다. 로그인하지 않으면 스포티파이가 고른 15~30초만 나옵니다
+  if (now.start && !s.sought && d.duration > 45000) { s.sought = true; if (d.position < now.start * 1000) { s.sp.seek(now.start); return; } }
+  // 끝나기 직전에 알립니다. 끝까지 두면 스포티파이 가입 안내가 플레이어를 덮습니다
+  if (d.duration > 0) s.end = setTimeout(() => done(s), Math.max(0, d.duration - d.position - 300));
 }
-export function pause() { calm(); if (now) now.play = false; if (ready) sp.pause(); }
-export function hide() { pause(); now = null; box.classList.add('off'); }
-export const fade = pause;
-document.addEventListener('visibilitychange', () => { if (document.hidden && ready) sp.pause(); });
+function done(s) {
+  if (s !== cur() || s.spent) return;
+  s.spent = true; now.onEnd?.('end');
+  setTimeout(() => { if (s === cur()) show({ ...now, play: false }); }, 230); // 넘어갈 곳이 없으면 처음 모습으로 되돌립니다
+}
+export function hide() { clearTimeout(again); noteEl.textContent = ''; const s = cur(); now = null; if (s) close(s); }
+export const fade = hide;
+document.addEventListener('visibilitychange', () => {
+  const s = cur(); if (!s) return;
+  if (document.hidden) { if (s.begun) { s.spent = true; clearTimeout(s.end); s.sp.pause(); } }
+  else if (s.spent) show({ ...now, play: false });
+});

@@ -5,7 +5,7 @@ let on = {}, busy = false, from = null, axis = '', dx = 0, dy = 0, moved = false
 const T = (x, y, r = 0) => `translate(${x}px,${y}px) rotate(${r}deg)`;
 
 export function setHandlers(h) { on = h; busy = false; from = null; card.style.transform = 'none'; }
-export const isBusy = () => busy;
+export const idle = () => !busy && !from;
 
 export async function keep() {
   if (busy || on.canKeep?.() === false) { if (!busy) on.empty?.(); return; }
