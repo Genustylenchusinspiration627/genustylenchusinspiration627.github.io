@@ -1,12 +1,13 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>확인용 임시 페이지</title>
-<style>body{margin:8px;font:12px/1.4 ui-monospace,monospace}pre{white-space:pre-wrap;word-break:break-all}button{font:inherit;padding:8px 12px;margin:0 6px 8px 0}#w>div{margin-bottom:6px}</style></head><body><button id="go">시작</button><button id="cp">기록 복사</button><b id="clock" aria-live="off"></b><div id="w"></div><pre id="log"></pre>
+<style>body{margin:8px;font:12px/1.4 ui-monospace,monospace}pre{white-space:pre-wrap;word-break:break-all}button{font:inherit;padding:8px 12px;margin:0 6px 8px 0}.b{margin-bottom:6px}.off{visibility:hidden}</style></head><body><button id="go">시작</button><b id="clock"></b><div id="w"></div><pre id="log"></pre>
 <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
 <script>
-const q=new URLSearchParams(location.search),W=q.get('w')||'100%',u='spotify:'+(q.get('u')||'track:1IMmcJlv9tq9e59HklkzCh'),out=document.getElementById('log'),w=document.getElementById('w');let t0=0,last=null,c;
-const say=s=>{out.textContent+=s+'\n'},T=()=>((performance.now()-t0)/1000).toFixed(2);say(navigator.userAgent);
-window.onSpotifyIframeApiReady=a=>{const b=document.createElement('div'),i=document.createElement('div');b.style.width=/^\d+$/.test(W)?W+'px':W;b.append(i);w.append(b);a.createController(i,{uri:u,width:'100%',height:152},x=>{c=x;
- c.addListener('ready',()=>say('준비'));c.addListener('playback_started',({data:d}={})=>say(T()+' 시작됨 '+JSON.stringify(d||null)));
- c.addListener('playback_update',({data:d})=>{const k=[d.isPaused,d.isBuffering,d.duration].join();const near=d.duration-d.position<2500;if(k!==last||near||d.position<1500||d.isPaused)say(T()+(d.isPaused?' 멈춤':' 재생')+(d.isBuffering?' 버퍼':'')+' '+d.position+'/'+d.duration+(document.activeElement.tagName==='IFRAME'?' 손댐':''));last=k})})};
-document.getElementById('go').onclick=()=>{t0=performance.now();say('누름');c&&c.play();setInterval(()=>{document.getElementById('clock').textContent='시계 '+T()},50)};
-document.getElementById('cp').onclick=e=>navigator.clipboard.writeText(out.textContent).then(()=>{e.target.textContent='복사됨'});
+// ?u=곡,곡  d=누른 뒤 재생까지 초(곡마다 쉼표)  h=1이면 두 번째부터 숨겨 둠  s=첫 곡을 몇 초 뒤 치울지
+const q=new URLSearchParams(location.search),U=(q.get('u')||'4ZHAJbOZR23mv3e94J1KIU').split(','),D=(q.get('d')||'0').split(',').map(Number),out=document.getElementById('log'),w=document.getElementById('w');let api,t0=0;const C=[];
+const T=()=>((performance.now()-t0)/1000).toFixed(2),say=s=>{out.textContent+=T()+' '+s+'\n'};
+function make(n){const b=document.createElement('div'),i=document.createElement('div');b.className='b'+(q.get('h')&&n?' off':'');b.append(i);w.append(b);say(n+' 만듦');
+ api.createController(i,{uri:'spotify:track:'+U[n],width:'100%',height:152},c=>{C[n]={c,b};let last;c.addListener('ready',()=>say(n+' 준비'));c.addListener('playback_started',()=>say(n+' 시작됨'));
+ c.addListener('playback_update',({data:d})=>{const k=[d.isPaused,d.isBuffering].join();if(k!==last||d.duration-d.position<10)say(n+(d.isPaused?' 멈춤 ':' 재생 ')+d.position+'/'+d.duration);last=k})})}
+window.onSpotifyIframeApiReady=a=>{api=a;t0=performance.now();setInterval(()=>{document.getElementById('clock').textContent=T()},50);if(!q.get('late'))U.forEach((_,n)=>make(n))};
+document.getElementById('go').onclick=()=>{say('누름');U.forEach((_,n)=>setTimeout(()=>{if(q.get('late'))make(n);const go=()=>{if(!C[n])return setTimeout(go,50);C[n].b.classList.remove('off');if(n&&q.get('s')){C[n-1].c.destroy();say(n-1+' 치움')}say(n+' 재생 누름');C[n].c.play()};go()},(D[n]||0)*1000))};
 </script></body></html>
