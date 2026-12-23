@@ -139,7 +139,7 @@ function caption(at, song, withLink) {
 // 스포티파이는 곡을 미리 올려 두므로 바로 틉니다. YouTube는 틀 때마다 광고가 붙을 수 있어 카드가 멈춘 뒤 잠깐 기다립니다
 const previewLater = (song, onEnd) => { clearTimeout(settle); if (cfg.autoPreview) settle = setTimeout(() => preview(song, onEnd), SPOTIFY ? 120 : cfg.previewDelay * 1000); };
 const preview = (song, onEnd) => {
-  if (SPOTIFY) return song.spotify && player.play({ song, at: $('sound'), start: sec(song.start) || 0, onEnd });
+  if (SPOTIFY) return song.spotify && player.play({ song, at: $('sound'), onEnd });
   const c = clip(song, cfg.previewSeconds); if (song.end != null) c.end = sec(song.end); player.play({ id: song.id, ...c, at: $('pic') });
 };
 
@@ -149,8 +149,8 @@ function howto() {
   const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down)); guide.id = 'howto';
   face({ song, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
   $('deck').classList.add('first'); $('volume').hidden = !VOLUME; cue(song);
-  // 음량을 맞출 수 있도록 넘어갈 때까지 계속 들려줍니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
-  const sing = () => SPOTIFY ? preview(song, sing) : player.play({ id: videos[0], start: startOf(song), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
+  // 노래가 끝나면 카드가 저절로 들어가고 1월로 넘어갑니다. 나라에 따라 막힌 영상이 있어, YouTube에서는 재생되는 것이 나올 때까지 차례로 틉니다
+  const sing = () => SPOTIFY ? preview(song, () => deck.idle() && (deck.keep(), true)) : player.play({ id: videos[0], start: startOf(song), at: $('pic'), quiet: videos.length > 1, onEnd: why => { if (why === 'error' && videos.length > 1) { videos.shift(); sing(); } } });
   const later = () => { clearTimeout(settle); settle = setTimeout(sing, cfg.previewDelay * 1000); }, still = () => $('card').classList.remove('demo');
   if (SPOTIFY) $('card').classList.add('demo'); // YouTube는 영상이 카드 위에 있어 카드를 움직여 보일 수 없습니다
   const hold = put(cfg.sleeveSeconds);
@@ -179,7 +179,7 @@ function month(m) {
     cue(s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(m + 1)]);
   };
   // 노래가 끝나면 다음 카드로 넘어갑니다. 넘어온 카드가 소리 없는 곡이면 잠깐 보여 주고 또 넘어갑니다
-  const next = SPOTIFY && n > 1 ? () => { if (deck.idle()) { deck.turn(-1); auto = true; } } : undefined;
+  const next = SPOTIFY && n > 1 ? () => deck.idle() && (deck.turn(-1), auto = true) : undefined;
   face({ song: list[i], solo: n < 2, under: t.nextMonth, top: monthName(m) }); draw();
   deck.setHandlers({
     ...put(cfg.sleeveSeconds), lift() { auto = false; lift(); }, tapCard: () => preview(list[i], next),

@@ -3,6 +3,8 @@
 import { el } from './util.js';
 const home = document.getElementById('phone'), noteEl = document.getElementById('note');
 const SIZE = 3; // 지금 곡 + 미리 올려 둔 두 곡
+// 소리가 나기 시작하고 20초가 되면 노래가 남아 있어도 스포티파이 가입 안내가 플레이어를 덮습니다 (재어 보니 곡 길이와 상관없이 20초). 그 전에 다음 곡으로 넘깁니다
+const NOTICE = 19000;
 // 곡마다 플레이어를 새로 만듭니다. 하나에 곡을 바꿔 끼우면 뒤로 가기를 눌렀을 때 앞 곡으로 돌아가 버립니다
 const slots = [];
 let api, text = {}, now = null, spot = null, wanted = [], again, later;
@@ -61,7 +63,7 @@ function show(o) {
 }
 // 카드가 바뀌면 그 곡을 올려 둡니다. 소리는 play를 부를 때 납니다
 export function cue(song, at) { show({ song, at, play: false }); }
-// play({ song, at, start, onStart, onEnd })
+// play({ song, at, onStart, onEnd }). 이어서 다른 화면으로 넘어갈 때는 onEnd가 true를 돌려줍니다
 export function play(o) { const s = show({ ...o, play: true }); if (s?.ready) go(s); }
 function go(s) {
   if (s.begun) { if (s.paused) s.sp.resume(); return; }
@@ -73,21 +75,27 @@ function go(s) {
 }
 function heard(s) {
   if (s !== cur() || s.begun) return;
-  s.begun = true; now.play = true; clearTimeout(again); noteEl.textContent = ''; now.onStart?.(); soon(300);
+  s.begun = performance.now(); now.play = true; clearTimeout(again); noteEl.textContent = ''; now.onStart?.(); soon(300); plan(s);
+}
+// 언제 넘길지 정합니다: 곡이 끝나기 직전과 가입 안내가 뜨기 직전 가운데 먼저 오는 때
+function plan(s, left = Infinity) {
+  clearTimeout(s.end);
+  const ms = Math.min(left - 300, s.own ? Infinity : s.begun + NOTICE - performance.now());
+  if (ms < Infinity) s.end = setTimeout(() => done(s), Math.max(0, ms));
 }
 function update(s, d) {
   if (s !== cur()) { if (!d.isPaused) s.sp.pause(); return; }
-  clearTimeout(s.end); s.paused = d.isPaused; if (d.isPaused || !(d.position > 0)) return;
-  heard(s);
-  // 시작 지점은 한 곡 전체가 나올 때만 쓸 수 있습니다. 로그인하지 않으면 스포티파이가 고른 15~30초만 나옵니다
-  if (now.start && !s.sought && d.duration > 45000) { s.sought = true; if (d.position < now.start * 1000) { s.sp.seek(now.start); return; } }
-  // 끝나기 직전에 알립니다. 끝까지 두면 스포티파이 가입 안내가 플레이어를 덮습니다
-  if (d.duration > 0) s.end = setTimeout(() => done(s), Math.max(0, d.duration - d.position - 300));
+  const left = d.duration > 0 ? d.duration - d.position : Infinity, at = s.begun ? performance.now() - s.begun : 0;
+  s.paused = d.isPaused;
+  if (d.isPaused) {
+    if (at > 5000 && (!(d.position > 0) || left < 1000)) done(s); // 끝까지 들어서 멈춘 것
+    else if (at > 1000 && !d.isBuffering) { s.own = true; clearTimeout(s.end); } // 듣는 사람이 직접 멈춘 것. 이때 안내가 이미 떴으므로, 다시 틀면 끝까지 들려줍니다
+  } else if (d.position > 0) { heard(s); plan(s, left); }
 }
 function done(s) {
   if (s !== cur() || s.spent) return;
-  s.spent = true; now.onEnd?.('end');
-  setTimeout(() => { if (s === cur()) show({ ...now, play: false }); }, 230); // 넘어갈 곳이 없으면 처음 모습으로 되돌립니다
+  clearTimeout(s.end); s.spent = true;
+  if (now.onEnd?.('end') !== true) setTimeout(() => { if (s === cur()) show({ ...now, play: false }); }, 230); // 넘어갈 곳이 없으면 처음 모습으로 되돌립니다
 }
 export function hide() { clearTimeout(again); noteEl.textContent = ''; const s = cur(); now = null; if (s) close(s); }
 export const fade = hide;
