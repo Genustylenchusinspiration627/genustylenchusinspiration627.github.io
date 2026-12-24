@@ -53,25 +53,27 @@ function setLang(l) {
 
 /* ---------- 고른 카드와 공유 주소 ---------- */
 // 고른 카드는 이 화면이 열려 있는 동안만 기억합니다. 다시 들어오면 처음부터 시작합니다.
-let state = { picks: {}, view: {}, most: null, draft: null, at: 1, seen: false, done: false, seed: 1 }; // view: 달마다 마지막으로 본 카드, draft: 고르는 중인 올해의 한 곡
+// view: 달마다 마지막으로 본 카드, image: 곡마다 눌러서 고른 그림(0은 썸네일, 1~3은 장면), draft: 고르는 중인 올해의 한 곡
+let state = { picks: {}, view: {}, image: {}, most: null, draft: null, at: 1, seen: false, done: false, seed: 1 };
 try { localStorage.removeItem(`recap-${cfg.year}`); } catch { /* 예전에 저장된 기록을 지웁니다 */ }
 const newSeed = () => 1 + Math.floor(Math.random() * 2e9);
 // 월별 카드 + 올해의 most. 이미 고른 곡이 most면 그 카드가 크게 바뀝니다.
 function hand() {
   const ids = MONTHS.map(m => state.picks[m]).filter(Boolean);
   if (state.most && !ids.includes(state.most)) ids.push(state.most);
-  return { songs: ids.map(i => byId.get(i)), big: state.most ? ids.indexOf(state.most) : null, seed: state.seed };
+  return { songs: ids.map(i => byId.get(i)), image: ids.map(i => state.image[i] || 0), big: state.most ? ids.indexOf(state.most) : null, seed: state.seed };
 }
+// 주소: #c=곡.곡.곡~올해의 한 곡 순서~배치~곡마다 고른 그림(모두 썸네일이면 생략). s/v곡/그림/ 은 링크 미리보기에 그 그림이 나오게 하는 페이지입니다
 function shareUrl(h) {
-  const face = h.songs[h.big ?? h.songs.length - 1].id;
-  return new URL(`s/v${face}/#c=${h.songs.map(s => s.id).join('.')}~${h.big ?? ''}~${h.seed.toString(36)}`, new URL('.', location.href.split('#')[0])).href;
+  const i = h.big ?? h.songs.length - 1, n = h.image[i];
+  return new URL(`s/v${h.songs[i].id}/${n ? n + '/' : ''}#c=${h.songs.map(s => s.id).join('.')}~${h.big ?? ''}~${h.seed.toString(36)}${h.image.some(Boolean) ? '~' + h.image.join('') : ''}`, new URL('.', location.href.split('#')[0])).href;
 }
 function readShared() {
-  const m = location.hash.match(/^#c=([\w.-]+)~(\d*)~([0-9a-z]+)$/); if (!m) return null;
+  const m = location.hash.match(/^#c=([\w.-]+)~(\d*)~([0-9a-z]+)(?:~(\d+))?$/); if (!m) return null;
   const ids = m[1].split('.').slice(0, 13), bigId = m[2] === '' ? null : ids[+m[2]], seen = [...new Set(ids)].filter(i => byId.has(i));
   if (!seen.length) return null;
   const b = seen.indexOf(bigId);
-  return { songs: seen.map(i => byId.get(i)), big: b < 0 ? null : b, seed: parseInt(m[3], 36) >>> 0 || 1 };
+  return { songs: seen.map(i => byId.get(i)), image: seen.map(i => +(m[4]?.[ids.indexOf(i)] || 0)), big: b < 0 ? null : b, seed: parseInt(m[3], 36) >>> 0 || 1 };
 }
 
 /* ---------- 화면 전환 ---------- */
@@ -133,7 +135,7 @@ function face({ song, title, sub, solo, find, under, top }) {
   show('deck'); closeTree(); $('volume').hidden = true; $('deck').classList.remove('first');
   $('deck').classList.toggle('solo', !!solo); $('deck').classList.toggle('listen', SPOTIFY && !!song);
   $('card').classList.toggle('blank', !song); $('card').classList.remove('demo');
-  $('pic').replaceChildren(...(song ? [thumb(song.id)] : []));
+  $('pic').replaceChildren(); if (song) picture(song);
   $('name').replaceChildren(title ?? ''); $('who').textContent = sub ?? ''; $('count').replaceChildren();
   $('find').hidden = !find; $('find').textContent = find ?? ''; $('lyrics').hidden = true;
   $('under').textContent = under ?? ''; $('top').textContent = top ?? ''; $('top').title = ''; $('top').classList.remove('prev');
@@ -165,26 +167,27 @@ const preview = (song, onEnd) => {
   const c = clip(song, cfg.previewSeconds); if (song.end != null) c.end = sec(song.end); player.play({ id: song.id, ...c, at: $('pic') });
 };
 
-// MV 장면: 카드를 누르면 YouTube가 영상마다 뽑아 둔 장면 세 장이 한 장씩 나오고, 한 번 더 누르면 처음 그림으로 돌아옵니다.
+// 그림 고르기: 카드를 누르면 YouTube가 영상마다 뽑아 둔 장면 세 장이 한 장씩 나오고, 한 번 더 누르면 썸네일로 돌아옵니다. 마지막에 본 그림이 마지막 화면의 카드가 됩니다.
 // 스포티파이 약관이 노래에 슬라이드쇼를 맞추는 것을 막으므로, 시간에 맞춰 저절로 바꾸지 않고 누를 때만 바꿉니다
 // scenes에 다른 영상 ID를 적으면 그 영상의 세 장면을, ["영상ID/2", "영상ID/3"]처럼 적으면 그 장면만 씁니다. 음원 영상(audio)은 그림이 하나뿐이라 장면이 없습니다
 const scenes = s => Array.isArray(s.scenes) ? s.scenes : s.audio && !s.scenes ? [] : [1, 2, 3].map(n => `${s.scenes || s.id}/${n}`);
-function scene(song, n) { // n번째 장면을 카드에 올려 둡니다 (아직 보이지 않습니다)
-  const have = $('pic').querySelectorAll('.scene')[n - 1], at = scenes(song)[n - 1]; if (have || !at) return have;
-  const img = el('img', 'scene'); img.alt = ''; img.draggable = false; img.src = `https://i.ytimg.com/vi/${at.replace('/', '/maxres')}.jpg`;
-  $('pic').append(img); return img;
+const shot = (s, n) => scenes(s)[n - 1] || s.id; // n번째 그림의 주소. 0이면 썸네일
+function scene(song, n, on) { // n번째 장면을 카드에 올려 둡니다. on이 아니면 아직 보이지 않습니다
+  const have = $('pic').querySelector(`[data-n="${n}"]`); if (have || !scenes(song)[n - 1]) return have;
+  const img = thumb(shot(song, n)); img.className = on ? 'scene on' : 'scene'; img.dataset.n = n; $('pic').append(img); return img;
 }
+function picture(song) { const n = state.image[song.id]; $('pic').replaceChildren(thumb(song.id)); if (n) scene(song, n, true); } // 전에 고른 그림이 있으면 그 그림으로
 async function flip(song) {
   if (!scenes(song).length) return;
-  const at = [...$('pic').querySelectorAll('.scene')].findIndex(i => i.classList.contains('on')), next = scene(song, at + 2);
-  const ok = next && await next.decode().then(() => next.naturalWidth > 120, () => false);
+  const at = +($('pic').querySelector('.on')?.dataset.n || 0), next = scene(song, at + 1), ok = next && await next.ready;
   if (next && !next.isConnected) return; // 받는 동안 다른 카드로 넘어갔습니다
+  state.image[song.id] = ok ? at + 1 : 0;
   for (const i of $('pic').querySelectorAll('.scene')) {
     const on = i.classList.contains('on'); i.className = 'scene' + (ok && i === next ? ' on' : on ? (ok ? ' was' : ' out') : '');
   }
-  if (ok) scene(song, at + 3);
+  if (ok) scene(song, at + 2);
 }
-const warmUp = song => { if (SPOTIFY) { clearTimeout(warm); warm = setTimeout(() => scene(song, 1), 900); } };
+const warmUp = song => { if (SPOTIFY) { clearTimeout(warm); warm = setTimeout(() => scene(song, (state.image[song.id] || 0) + 1), 900); } };
 
 /* ---------- 첫 카드들: 음량 맞추기와 조작법 ---------- */
 // config.json의 first에 적은 곡들을 달마다 고를 때와 똑같이 넘겨 봅니다. 아래로 밀면 고르는 대신 시작합니다
@@ -193,7 +196,7 @@ function howto() {
   const guide = el('span', '', el('span', '', '↔  ' + t.sideways), el('span', '', '↓  ' + t.down), SPOTIFY ? el('span', '', '◎  ' + t.tap) : null); guide.id = 'howto';
   const draw = () => {
     const s = list[i]; videos = [...(s.videos || [s.id])];
-    $('pic').replaceChildren(thumb(s.id)); wheel($('count'), n, i);
+    picture(s); wheel($('count'), n, i);
     cue(s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(1)]);
   };
   face({ song: list[i], solo: n < 2, title: guide, under: t.begin, top: VOLUME ? t.volume : t.phoneVolume });
@@ -231,7 +234,7 @@ function month(m) {
   const list = monthSongs(m), n = list.length; let i = Math.max(0, list.indexOf(firstOf(m))), dir = 1, auto = false;
   const draw = () => {
     const s = list[i]; state.view[m] = s.id;
-    $('pic').replaceChildren(thumb(s.id)); $('name').textContent = s.title; $('who').textContent = singer(s); wheel($('count'), n, i);
+    picture(s); $('name').textContent = s.title; $('who').textContent = singer(s); wheel($('count'), n, i);
     cue(s); lyrics($('lyrics'), s); prepare([n > 1 && list[(i + dir + n) % n], firstOf(m + 1)]);
   };
   // 노래가 끝나면 다음 카드로 넘어갑니다. 넘어온 카드가 소리 없는 곡이면 잠깐 보여 주고 또 넘어갑니다
@@ -289,7 +292,7 @@ function reel(h) {
   show('reel');
   const song = h.songs[h.big ?? h.songs.length - 1], strip = $('strip'); let over = false, run, wait;
   $('reelPic').replaceChildren(thumb(song.id));
-  strip.replaceChildren(...h.songs.map(s => el('div', 'card mini', el('div', 'pic', thumb(s.id, true)))));
+  strip.replaceChildren(...h.songs.map((s, i) => el('div', 'card mini', el('div', 'pic', thumb(shot(s, h.image[i]), true)))));
   const end = () => { if (over) return; over = true; clearTimeout(wait); run?.cancel(); $('reel').onclick = null; visit(() => board(h, true), { replace: true }); };
   const roll = () => {
     if (over || run) return; clearTimeout(wait);
@@ -309,14 +312,14 @@ let view = null, relay = null;
 function board(h, mine) {
   show('board'); view = h; $('viewer').hidden = $('sheet').hidden = true; $('board').classList.remove('capture');
   const see = order => need(() => visit(() => watch(order), { close: shutViewer })), open = i => see([i]);
-  const lay = still => scatter($('table'), h.songs, h.big, h.seed, open, s => `${s.title}, ${singer(s)}`, still);
+  const lay = still => scatter($('table'), h.songs.length, h.big, h.seed, (i, small) => thumb(shot(h.songs[i], h.image[i]), small), open, i => `${h.songs[i].title}, ${singer(h.songs[i])}`, still);
   lay(); relay = () => lay(true);
   $('table').onclick = () => { if (mine && !$('board').classList.contains('capture')) { h.seed = state.seed = newSeed(); lay(); } };
   $('bPlay').onclick = () => see(playOrder(h.songs.length, h.big, h.seed));
   $('bShare').onclick = () => visit(() => capture(h), { close: () => shutCapture() });
   $('bNew').onclick = () => {
     if (mine && !confirm(t.restart)) return;
-    if (mine) state = { ...state, picks: {}, view: {}, most: null, draft: null, at: 1, done: false };
+    if (mine) state = { ...state, picks: {}, view: {}, image: {}, most: null, draft: null, at: 1, done: false };
     visit(mine ? route() : () => intro(), { url: location.pathname + location.search }); // 공유 주소로 들어왔으면 첫 화면부터 시작하고, 주소에서 카드 부분을 지웁니다
   };
   // 링크로 바로 들어온 사람은 소리와 비공식 안내를 먼저 봅니다
@@ -332,7 +335,7 @@ function watch(order) {
     if (v.hidden) return; if (n >= order.length) return back();
     const i = order[n++], s = view.songs[i], left = all.slice(all.indexOf(i)).map(k => view.songs[k].id);
     link.textContent = s.audio && left.length < 2 ? t.listen : t.youtube; link.href = left.length > 1 ? `https://www.youtube.com/watch_videos?video_ids=${left.join()}` : `https://www.youtube.com/watch?v=${s.id}`;
-    pic.replaceChildren(thumb(s.id)); lyrics($('viewLyrics'), s); if (SPOTIFY) caption($('viewSound'), s);
+    pic.replaceChildren(thumb(shot(s, view.image[i]))); lyrics($('viewLyrics'), s); if (SPOTIFY) caption($('viewSound'), s);
     if (SPOTIFY && !s.spotify) player.hide(); else player.play({ song: s, id: s.id, at: SPOTIFY ? $('viewSound') : pic, start: sec(s.start) || 0, onEnd: step });
     if (n < order.length) prepare([view.songs[order[n]]]);
   };

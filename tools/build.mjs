@@ -1,4 +1,4 @@
-// 배포할 폴더(_site)를 만듭니다. 곡마다 링크 미리보기용 페이지(s/v영상ID/)가 하나씩 생깁니다.
+// 배포할 폴더(_site)를 만듭니다. 곡과 그림마다 링크 미리보기용 페이지(s/v영상ID/)가 생깁니다.
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const out = process.argv[2] ?? '_site';
@@ -23,11 +23,14 @@ const ids = new Set(); for (const s of songs) {
 }
 for (const s of first) if (!/^[\w-]{11}$/.test(s.id) || s.spotify && !/^[A-Za-z0-9]{22}$/.test(s.spotify)) bad.push(`튜토리얼 카드 ${s.title}: id 또는 spotify가 올바르지 않습니다`);
 if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
-for (const { id } of songs) {
-  await mkdir(`${out}/s/v${id}`, { recursive: true });
-  await writeFile(`${out}/s/v${id}/index.html`, `<!doctype html><html><head><meta charset="utf-8"><title>This was my ${year}</title>
+// 링크 미리보기용 페이지. s/v영상ID/ 는 썸네일, s/v영상ID/2/ 는 눌러서 고른 두 번째 장면이 미리보기에 나옵니다
+const page = (img, up) => `<!doctype html><html><head><meta charset="utf-8"><title>This was my ${year}</title>
 <meta property="og:type" content="website"><meta property="og:title" content="This was my ${year}"><meta property="og:description" content="Unofficial, non-profit fan site">
-<meta property="og:image" content="https://i.ytimg.com/vi/${id}/hqdefault.jpg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="This was my ${year}"><meta name="twitter:image" content="https://i.ytimg.com/vi/${id}/hqdefault.jpg">
-<meta name="robots" content="noindex"><script>location.replace('../../'+location.hash)</script></head><body><a href="../../">How was your ${year}?</a></body></html>\n`);
+<meta property="og:image" content="https://i.ytimg.com/vi/${img}.jpg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="This was my ${year}"><meta name="twitter:image" content="https://i.ytimg.com/vi/${img}.jpg">
+<meta name="robots" content="noindex"><script>location.replace('${up}'+location.hash)</script></head><body><a href="${up}">How was your ${year}?</a></body></html>\n`;
+for (const s of songs) {
+  const scenes = Array.isArray(s.scenes) ? s.scenes : s.audio && !s.scenes ? [] : [1, 2, 3].map(n => `${s.scenes || s.id}/${n}`), dir = `${out}/s/v${s.id}`;
+  await mkdir(dir, { recursive: true }); await writeFile(`${dir}/index.html`, page(`${s.id}/hqdefault`, '../../'));
+  for (const [i, at] of scenes.entries()) { await mkdir(`${dir}/${i + 1}`); await writeFile(`${dir}/${i + 1}/index.html`, page(at.replace('/', '/maxres'), '../../../')); }
 }
 console.log(`${songs.length}곡, ${out} 준비 완료`);
